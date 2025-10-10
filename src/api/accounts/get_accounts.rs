@@ -1,14 +1,14 @@
 use crate::api::accounts::models::{Account, AccountType, AccountStatus};
 use crate::api::responses::ProblemDetails;
 use crate::AppState;
-use axum::{extract::{Query, State}, http::StatusCode, response::Json};
+use rocket::{serde::json::Json, State, http::Status, form::FromForm};
 use anyhow::Result;
 use google_cloud_spanner::{client::Client, statement::Statement, reader::AsyncIterator};
 use log::{error, info};
 use serde::Deserialize;
 use std::str::FromStr;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, FromForm)]
 #[serde(rename_all = "camelCase")]
 pub struct GetAccountsQuery {
     pub limit: Option<i64>,
@@ -16,13 +16,14 @@ pub struct GetAccountsQuery {
     pub account_type: Option<String>,
 }
 
+#[get("/api/accounts?<query..>")]
 pub async fn get_accounts(
-    State(app_state): State<AppState>,
-    Query(query): Query<GetAccountsQuery>,
-) -> Result<Json<Vec<Account>>, (StatusCode, Json<ProblemDetails>)> {
+    state: &State<AppState>,
+    query: GetAccountsQuery,
+) -> Result<Json<Vec<Account>>, (Status, Json<ProblemDetails>)> {
     info!("Getting accounts with params: {:?}", query);
 
-    let repository = GetAccountsRepository::new(app_state.spanner_client.clone());
+    let repository = GetAccountsRepository::new(state.spanner_client.clone());
     
     // If account_type filter is provided, use that specific query
     if let Some(account_type_str) = &query.account_type {
@@ -36,14 +37,14 @@ pub async fn get_accounts(
                         error!("Failed to get accounts by type: {}", err);
                         let problem = ProblemDetails::internal_server_error("Failed to get accounts".to_string())
                             .with_detail(err.to_string());
-                        Err((StatusCode::INTERNAL_SERVER_ERROR, Json(problem)))
+                        Err((Status::InternalServerError, Json(problem)))
                     }
                 }
             }
             Err(err) => {
                 let problem = ProblemDetails::bad_request("Invalid account type".to_string())
                     .with_detail(err.to_string());
-                Err((StatusCode::BAD_REQUEST, Json(problem)))
+                Err((Status::BadRequest, Json(problem)))
             }
         }
     } else {
@@ -56,7 +57,7 @@ pub async fn get_accounts(
                 error!("Failed to get accounts: {}", err);
                 let problem = ProblemDetails::internal_server_error("Failed to get accounts".to_string())
                     .with_detail(err.to_string());
-                Err((StatusCode::INTERNAL_SERVER_ERROR, Json(problem)))
+                Err((Status::InternalServerError, Json(problem)))
             }
         }
     }

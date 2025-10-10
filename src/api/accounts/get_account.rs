@@ -1,20 +1,21 @@
 use crate::api::accounts::models::{Account, AccountType, AccountStatus};
 use crate::api::responses::ProblemDetails;
 use crate::AppState;
-use axum::{extract::{Path, State}, http::StatusCode, response::Json};
+use rocket::{serde::json::Json, State, http::Status};
 use anyhow::Result;
 use google_cloud_spanner::{client::Client, statement::Statement, reader::AsyncIterator};
 use log::{error, info};
 use std::str::FromStr;
 
 
+#[get("/api/accounts/<account_id>")]
 pub async fn get_account(
-    State(app_state): State<AppState>,
-    Path(account_id): Path<String>,
-) -> Result<Json<Account>, (StatusCode, Json<ProblemDetails>)> {
+    state: &State<AppState>,
+    account_id: String,
+) -> Result<Json<Account>, (Status, Json<ProblemDetails>)> {
     info!("Getting account with ID: {}", account_id);
 
-    let repository = GetAccountRepository::new(app_state.spanner_client.clone());
+    let repository = GetAccountRepository::new(state.spanner_client.clone());
     
     match repository.get_account_by_id(&account_id).await {
         Ok(Some(account)) => {
@@ -22,13 +23,13 @@ pub async fn get_account(
         }
         Ok(None) => {
             let problem = ProblemDetails::not_found("Account not found".to_string());
-            Err((StatusCode::NOT_FOUND, Json(problem)))
+            Err((Status::NotFound, Json(problem)))
         }
         Err(err) => {
             error!("Failed to get account {}: {}", account_id, err);
             let problem = ProblemDetails::internal_server_error("Failed to get account".to_string())
                 .with_detail(err.to_string());
-            Err((StatusCode::INTERNAL_SERVER_ERROR, Json(problem)))
+            Err((Status::InternalServerError, Json(problem)))
         }
     }
 }

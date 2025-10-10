@@ -1,32 +1,33 @@
 use crate::api::responses::ProblemDetails;
 use crate::AppState;
-use axum::{extract::{Path, State}, http::StatusCode, response::Json};
+use rocket::{State, http::Status, serde::json::Json};
 use anyhow::Result;
 use google_cloud_spanner::{client::Client, mutation::delete as delete_mutation, key::Key};
 use log::{error, info};
 
+#[delete("/api/accounts/<account_id>")]
 pub async fn delete_account(
-    State(app_state): State<AppState>,
-    Path(account_id): Path<String>,
-) -> Result<StatusCode, (StatusCode, Json<ProblemDetails>)> {
+    state: &State<AppState>,
+    account_id: String,
+) -> Result<Status, (Status, Json<ProblemDetails>)> {
     info!("Deleting account with ID: {}", account_id);
 
-    let repository = DeleteAccountRepository::new(app_state.spanner_client.clone());
+    let repository = DeleteAccountRepository::new(state.spanner_client.clone());
     
     match repository.delete_account(&account_id).await {
         Ok(true) => {
             info!("Successfully deleted account with ID: {}", account_id);
-            Ok(StatusCode::NO_CONTENT)
+            Ok(Status::NoContent)
         }
         Ok(false) => {
             let problem = ProblemDetails::not_found("Account not found".to_string());
-            Err((StatusCode::NOT_FOUND, Json(problem)))
+            Err((Status::NotFound, Json(problem)))
         }
         Err(err) => {
             error!("Failed to delete account {}: {}", account_id, err);
             let problem = ProblemDetails::internal_server_error("Failed to delete account".to_string())
                 .with_detail(err.to_string());
-            Err((StatusCode::INTERNAL_SERVER_ERROR, Json(problem)))
+            Err((Status::InternalServerError, Json(problem)))
         }
     }
 }

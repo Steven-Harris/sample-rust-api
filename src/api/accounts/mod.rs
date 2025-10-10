@@ -5,14 +5,14 @@ pub mod get_accounts;
 pub mod update;
 pub mod delete;
 
-use axum::{routing::get, routing::post, routing::put, routing::delete as delete_route, Router};
-use crate::AppState;
+use rocket::Route;
 
-pub fn configure_accounts_routes() -> Router<AppState> {
-    Router::new()
-        .route("/api/accounts", post(create::create_account))
-        .route("/api/accounts/:id", get(get_account::get_account))
-        .route("/api/accounts", get(get_accounts::get_accounts))
-        .route("/api/accounts/:id", put(update::update_account))
-        .route("/api/accounts/:id", delete_route(delete::delete_account))
+pub fn accoount_routes() -> Vec<Route> {
+    routes![
+        create::create_account,
+        get_account::get_account,
+        get_accounts::get_accounts,
+        update::update_account,
+        delete::delete_account
+    ]
 }

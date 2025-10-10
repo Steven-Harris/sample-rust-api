@@ -1,29 +1,23 @@
+#[macro_use]
+extern crate rocket;
+
 mod api;
 mod config;
 
-use axum::{
-    response::Json,
-    routing::get,
-    Router,
-};
-use config::Config;
-use api::accounts::configure_accounts_routes;
-use log::info;
-use tower::ServiceBuilder;
-use tower_http::trace::TraceLayer;
-
 use crate::config::DatabaseConfig;
-use anyhow::Result;
+use api::accounts::accoount_routes;
+use config::Config;
 use google_cloud_spanner::client::{Client, ClientConfig};
+use log::info;
+use rocket::serde::json::Json;
 use std::env;
 
-#[derive(Clone)]
 pub struct AppState {
     pub spanner_client: Client,
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+#[launch]
+async fn rocket() -> _ {
     env_logger::init();
 
     // Load configuration
@@ -42,27 +36,17 @@ async fn main() -> Result<()> {
         config.server.host, config.server.port
     );
 
-    // Build the application with routes and middleware
-    let app = Router::new()
-        .route("/health", get(health_check))
-        .merge(configure_accounts_routes())
-        .layer(
-            ServiceBuilder::new()
-                .layer(TraceLayer::new_for_http())
-        )
-        .with_state(app_state);
+    let figment = rocket::Config::figment()
+        .merge(("address", config.server.host.clone()))
+        .merge(("port", config.server.port));
 
-    // Start HTTP server
-    let listener = tokio::net::TcpListener::bind(format!("{}:{}", config.server.host, config.server.port))
-        .await?;
-    
-    info!("Server listening on {}", listener.local_addr()?);
-    axum::serve(listener, app).await?;
-    
-    Ok(())
+    rocket::custom(figment)
+        .mount("/", routes![health_check])
+        .mount("/", accoount_routes())
+        .manage(app_state)
 }
 
-pub async fn create_spanner_client(config: &DatabaseConfig) -> Result<Client> {
+pub async fn create_spanner_client(config: &DatabaseConfig) -> anyhow::Result<Client> {
     // Set the emulator host if provided
     if let Some(emulator_host) = &config.emulator_host {
         env::set_var("SPANNER_EMULATOR_HOST", emulator_host);
@@ -77,6 +61,7 @@ pub async fn create_spanner_client(config: &DatabaseConfig) -> Result<Client> {
     Ok(client)
 }
 
+#[get("/health")]
 async fn health_check() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "status": "healthy",

@@ -1,7 +1,7 @@
 use crate::api::accounts::models::{Account, AccountType, AccountStatus};
 use crate::api::responses::ProblemDetails;
 use crate::AppState;
-use axum::{extract::State, http::StatusCode, response::Json};
+use rocket::{serde::json::Json, State, http::Status};
 use anyhow::Result;
 use google_cloud_spanner::{client::Client, mutation::insert_or_update, value::CommitTimestamp};
 use log::{error, info};
@@ -26,24 +26,25 @@ fn default_account_status() -> AccountStatus {
     AccountStatus::Active
 }
 
+#[post("/api/accounts", data = "<request>")]
 pub async fn create_account(
-    State(app_state): State<AppState>,
-    Json(request): Json<CreateAccountRequest>,
-) -> Result<(StatusCode, Json<Account>), (StatusCode, Json<ProblemDetails>)> {
+    state: &State<AppState>,
+    request: Json<CreateAccountRequest>,
+) -> Result<(Status, Json<Account>), (Status, Json<ProblemDetails>)> {
     info!("Creating account: {}", request.email);
 
-    let repository = CreateAccountRepository::new(app_state.spanner_client.clone());
+    let repository = CreateAccountRepository::new(state.spanner_client.clone());
     
-    match repository.create_account(request).await {
+    match repository.create_account(request.into_inner()).await {
         Ok(account) => {
             info!("Successfully created account with ID: {}", account.id);
-            Ok((StatusCode::CREATED, Json(account)))
+            Ok((Status::Created, Json(account)))
         }
         Err(err) => {
             error!("Failed to create account: {}", err);
             let problem = ProblemDetails::bad_request("Failed to create account".to_string())
                 .with_detail(err.to_string());
-            Err((StatusCode::BAD_REQUEST, Json(problem)))
+            Err((Status::BadRequest, Json(problem)))
         }
     }
 }

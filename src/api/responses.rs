@@ -44,3 +44,19 @@ impl fmt::Display for ProblemDetails {
         write!(f, "{}: {}", self.status, self.title)
     }
 }
+
+use rocket::response::Responder;
+use rocket::http::{ContentType, Status};
+use rocket::Response;
+use std::io::Cursor;
+
+impl<'r, 'o: 'r> Responder<'r, 'o> for ProblemDetails {
+    fn respond_to(self, _: &'r rocket::Request<'_>) -> rocket::response::Result<'o> {
+        let body = serde_json::to_string(&self).unwrap();
+        Response::build()
+            .status(Status::new(self.status))
+            .header(ContentType::JSON)
+            .sized_body(body.len(), Cursor::new(body))
+            .ok()
+    }
+}

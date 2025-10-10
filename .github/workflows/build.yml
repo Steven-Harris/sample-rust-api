@@ -59,7 +59,7 @@ jobs:
       uses: docker/build-push-action@v5
       with:
         context: .
-        dockerfile: devops/Dockerfile.api
+        file: devops/Dockerfile.api
         platforms: linux/amd64
         push: false
         load: true
@@ -71,7 +71,7 @@ jobs:
       uses: docker/build-push-action@v5
       with:
         context: .
-        dockerfile: devops/Dockerfile.spanner
+        file: devops/Dockerfile.spanner
         platforms: linux/amd64
         push: false
         load: true
@@ -106,7 +106,7 @@ jobs:
       uses: docker/build-push-action@v5
       with:
         context: .
-        dockerfile: devops/Dockerfile.api
+        file: devops/Dockerfile.api
         platforms: linux/amd64
         push: true
         tags: ${{ steps.meta-api.outputs.tags }}
@@ -118,7 +118,7 @@ jobs:
       uses: docker/build-push-action@v5
       with:
         context: .
-        dockerfile: devops/Dockerfile.spanner
+        file: devops/Dockerfile.spanner
         platforms: linux/amd64
         push: true
         tags: ${{ steps.meta-spanner.outputs.tags }}

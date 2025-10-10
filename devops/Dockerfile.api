@@ -1,0 +1,54 @@
+FROM rust:1.82-alpine AS builder
+
+# Install build dependencies
+RUN apk add --no-cache \
+    musl-dev \
+    pkgconfig \
+    openssl-dev \
+    openssl-libs-static
+
+# Add musl target
+RUN rustup target add x86_64-unknown-linux-musl
+
+# Set environment variables for static linking and CI optimization
+ENV PKG_CONFIG_ALL_STATIC=1
+ENV RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-s"
+ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
+
+RUN adduser -D -u 1001 appuser
+
+WORKDIR /app
+
+# Copy dependency files for better Docker layer caching
+COPY Cargo.toml ./
+COPY .cargo ./.cargo
+
+# Create a dummy main.rs to cache dependencies
+RUN mkdir src && echo "fn main() {}" > src/main.rs
+
+# Build dependencies only (this layer will be cached in CI)
+RUN cargo build --release --target x86_64-unknown-linux-musl && \
+    rm -rf src target/x86_64-unknown-linux-musl/release/deps/api*
+
+# Copy source code
+COPY src ./src
+
+# Build the application
+RUN cargo build --release --target x86_64-unknown-linux-musl
+
+
+FROM scratch
+
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=builder /etc/passwd /etc/passwd
+COPY --from=builder /app/target/x86_64-unknown-linux-musl/release/api /app/api
+
+USER 1001
+
+EXPOSE 8080
+
+ENV RUST_LOG=info
+ENV SERVER_HOST=0.0.0.0
+ENV SERVER_PORT=8080
+
+ENTRYPOINT ["/app/api"]

@@ -1,0 +1,35 @@
+# Ignore target directory (Rust build artifacts)
+target/
+
+# Don't ignore .cargo directory (needed for build config)
+!.cargo/
+
+# Ignore Dockerfile and docker-compose files
+Dockerfile*
+docker-compose*.yml
+
+# Ignore git files
+.git/
+.gitignore
+
+# Ignore IDE files
+.vscode/
+.idea/
+
+# Ignore documentation
+README.md
+*.md
+
+# Don't ignore devops folder (needed for builds)
+!devops/
+
+# Ignore local environment files
+.env
+.env.*
+
+# Ignore logs
+*.log
+
+# Ignore OS generated files
+.DS_Store
+Thumbs.db

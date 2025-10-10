@@ -1,0 +1,83 @@
+# Dockerfile for Spanner Emulator with Database Initialization
+FROM gcr.io/google.com/cloudsdktool/cloud-sdk:alpine
+
+# Install curl for health checks
+RUN apk add --no-cache curl bash
+
+# Create non-root user
+RUN adduser -D -u 1001 spanner
+
+# Set working directory
+WORKDIR /app
+
+# Copy schema file
+COPY devops/schema.sql ./schema.sql
+
+# Create initialization script using cat with EOF
+RUN cat > /app/init-spanner.sh << 'EOF'
+#!/bin/bash
+set -e
+
+echo "Starting Spanner emulator..."
+
+# Start the Spanner emulator in the background
+/google/cloud-sdk/bin/gcloud beta emulators spanner start \
+  --host-port=0.0.0.0:9010 \
+  --rest-port=9020 &
+
+EMULATOR_PID=$!
+
+# Wait for emulator to be ready
+echo "Waiting for Spanner emulator to start..."
+timeout 60 bash -c 'until curl -f http://localhost:9020; do sleep 2; done'
+
+if [ $? -ne 0 ]; then
+    echo "Spanner emulator failed to start"
+    kill $EMULATOR_PID 2>/dev/null || true
+    exit 1
+fi
+
+echo "Spanner emulator started successfully"
+
+# Configure gcloud
+gcloud config set auth/disable_credentials true
+gcloud config set project test-project
+gcloud config set api_endpoint_overrides/spanner http://localhost:9010/
+
+# Create instance
+echo "Creating Spanner instance..."
+gcloud spanner instances create test-instance \
+  --config=emulator-config \
+  --description='Test instance for development' \
+  --nodes=1
+
+# Create database
+echo "Creating Spanner database..."
+gcloud spanner databases create test-database \
+  --instance=test-instance \
+  --ddl-file=/app/schema.sql
+
+echo "Database setup complete!"
+
+# Keep the emulator running
+wait $EMULATOR_PID
+EOF
+
+# Make script executable
+RUN chmod +x /app/init-spanner.sh
+
+# Switch to non-root user
+USER spanner
+
+# Expose ports
+EXPOSE 9010 9020
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=10s \
+    CMD curl -f http://localhost:9020 || exit 1
+
+# Set environment variables
+ENV CLOUDSDK_CORE_PROJECT=test-project
+
+# Start emulator and initialize database
+CMD ["/app/init-spanner.sh"]

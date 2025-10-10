@@ -5,12 +5,14 @@ pub mod get_accounts;
 pub mod update;
 pub mod delete;
 
-use actix_web::web;
+use axum::{routing::get, routing::post, routing::put, routing::delete as delete_route, Router};
+use crate::AppState;
 
-pub fn configure_accounts_routes(cfg: &mut web::ServiceConfig) {
-    cfg.service(create::create_account)
-       .service(get_account::get_account)
-       .service(get_accounts::get_accounts)
-       .service(update::update_account)
-       .service(delete::delete_account);
+pub fn configure_accounts_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/accounts", post(create::create_account))
+        .route("/api/accounts/:id", get(get_account::get_account))
+        .route("/api/accounts", get(get_accounts::get_accounts))
+        .route("/api/accounts/:id", put(update::update_account))
+        .route("/api/accounts/:id", delete_route(delete::delete_account))
 }

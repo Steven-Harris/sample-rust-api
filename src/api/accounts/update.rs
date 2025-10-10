@@ -1,6 +1,7 @@
 use crate::api::accounts::models::{Account, AccountType, AccountStatus};
 use crate::api::responses::ProblemDetails;
-use actix_web::{web, HttpResponse, Result as ActixResult, put};
+use crate::AppState;
+use axum::{extract::{Path, State}, http::StatusCode, response::Json};
 use anyhow::Result;
 use google_cloud_spanner::{client::Client, statement::Statement, reader::AsyncIterator, mutation::update, value::CommitTimestamp};
 use log::{error, info};
@@ -42,31 +43,29 @@ pub struct UpdateAccountRequest {
     pub status: Option<AccountStatus>,
 }
 
-#[put("/api/accounts/{id}")]
 pub async fn update_account(
-    client: web::Data<Client>,
-    path: web::Path<String>,
-    request: web::Json<UpdateAccountRequest>,
-) -> ActixResult<HttpResponse> {
-    let account_id = path.into_inner();
+    State(app_state): State<AppState>,
+    Path(account_id): Path<String>,
+    Json(request): Json<UpdateAccountRequest>,
+) -> Result<StatusCode, (StatusCode, Json<ProblemDetails>)> {
     info!("Updating account with ID: {}", account_id);
 
-    let repository = UpdateAccountRepository::new((**client).clone());
+    let repository = UpdateAccountRepository::new(app_state.spanner_client.clone());
     
-    match repository.update_account(&account_id, request.into_inner()).await {
+    match repository.update_account(&account_id, request).await {
         Ok(true) => {
             info!("Successfully updated account with ID: {}", account_id);
-            Ok(HttpResponse::NoContent().finish())
+            Ok(StatusCode::NO_CONTENT)
         }
         Ok(false) => {
             let problem = ProblemDetails::not_found("Account not found".to_string());
-            Err(problem.into())
+            Err((StatusCode::NOT_FOUND, Json(problem)))
         }
         Err(err) => {
             error!("Failed to update account {}: {}", account_id, err);
             let problem = ProblemDetails::internal_server_error("Failed to update account".to_string())
                 .with_detail(err.to_string());
-            Err(problem.into())
+            Err((StatusCode::INTERNAL_SERVER_ERROR, Json(problem)))
         }
     }
 }

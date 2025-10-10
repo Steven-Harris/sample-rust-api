@@ -1,6 +1,7 @@
 use crate::api::accounts::models::{Account, AccountType, AccountStatus};
 use crate::api::responses::ProblemDetails;
-use actix_web::{web, HttpResponse, Result as ActixResult, get};
+use crate::AppState;
+use axum::{extract::{Query, State}, http::StatusCode, response::Json};
 use anyhow::Result;
 use google_cloud_spanner::{client::Client, statement::Statement, reader::AsyncIterator};
 use log::{error, info};
@@ -15,14 +16,13 @@ pub struct GetAccountsQuery {
     pub account_type: Option<String>,
 }
 
-#[get("/api/accounts")]
 pub async fn get_accounts(
-    client: web::Data<Client>,
-    query: web::Query<GetAccountsQuery>,
-) -> ActixResult<HttpResponse> {
+    State(app_state): State<AppState>,
+    Query(query): Query<GetAccountsQuery>,
+) -> Result<Json<Vec<Account>>, (StatusCode, Json<ProblemDetails>)> {
     info!("Getting accounts with params: {:?}", query);
 
-    let repository = GetAccountsRepository::new((**client).clone());
+    let repository = GetAccountsRepository::new(app_state.spanner_client.clone());
     
     // If account_type filter is provided, use that specific query
     if let Some(account_type_str) = &query.account_type {
@@ -30,33 +30,33 @@ pub async fn get_accounts(
             Ok(account_type) => {
                 match repository.get_accounts_by_type(account_type).await {
                     Ok(accounts) => {
-                        Ok(HttpResponse::Ok().json(accounts))
+                        Ok(Json(accounts))
                     }
                     Err(err) => {
                         error!("Failed to get accounts by type: {}", err);
                         let problem = ProblemDetails::internal_server_error("Failed to get accounts".to_string())
                             .with_detail(err.to_string());
-                        Err(problem.into())
+                        Err((StatusCode::INTERNAL_SERVER_ERROR, Json(problem)))
                     }
                 }
             }
             Err(err) => {
                 let problem = ProblemDetails::bad_request("Invalid account type".to_string())
                     .with_detail(err.to_string());
-                Err(problem.into())
+                Err((StatusCode::BAD_REQUEST, Json(problem)))
             }
         }
     } else {
         // Get all accounts with pagination
         match repository.get_all_accounts(query.limit, query.offset).await {
             Ok(accounts) => {
-                Ok(HttpResponse::Ok().json(accounts))
+                Ok(Json(accounts))
             }
             Err(err) => {
                 error!("Failed to get accounts: {}", err);
                 let problem = ProblemDetails::internal_server_error("Failed to get accounts".to_string())
                     .with_detail(err.to_string());
-                Err(problem.into())
+                Err((StatusCode::INTERNAL_SERVER_ERROR, Json(problem)))
             }
         }
     }

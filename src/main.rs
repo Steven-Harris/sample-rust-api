@@ -1,19 +1,29 @@
 mod api;
 mod config;
 
-use actix_web::{middleware::Logger, web, App, HttpServer, Result as ActixResult};
+use axum::{
+    response::Json,
+    routing::get,
+    Router,
+};
 use config::Config;
-use api::accounts::{configure_accounts_routes};
+use api::accounts::configure_accounts_routes;
 use log::info;
+use tower::ServiceBuilder;
+use tower_http::trace::TraceLayer;
 
 use crate::config::DatabaseConfig;
 use anyhow::Result;
 use google_cloud_spanner::client::{Client, ClientConfig};
 use std::env;
 
+#[derive(Clone)]
+pub struct AppState {
+    pub spanner_client: Client,
+}
 
-#[actix_web::main]
-async fn main() -> std::io::Result<()> {
+#[tokio::main]
+async fn main() -> Result<()> {
     env_logger::init();
 
     // Load configuration
@@ -25,22 +35,31 @@ async fn main() -> std::io::Result<()> {
         .await
         .expect("Failed to create Spanner client");
 
+    let app_state = AppState { spanner_client };
+
     info!(
         "Starting server at http://{}:{}",
         config.server.host, config.server.port
     );
 
+    // Build the application with routes and middleware
+    let app = Router::new()
+        .route("/health", get(health_check))
+        .merge(configure_accounts_routes())
+        .layer(
+            ServiceBuilder::new()
+                .layer(TraceLayer::new_for_http())
+        )
+        .with_state(app_state);
+
     // Start HTTP server
-    HttpServer::new(move || {
-        App::new()
-            .app_data(web::Data::new(spanner_client.clone()))
-            .wrap(Logger::default())
-            .configure(configure_accounts_routes)
-            .route("/health", web::get().to(health_check))
-    })
-    .bind(format!("{}:{}", config.server.host, config.server.port))?
-    .run()
-    .await
+    let listener = tokio::net::TcpListener::bind(format!("{}:{}", config.server.host, config.server.port))
+        .await?;
+    
+    info!("Server listening on {}", listener.local_addr()?);
+    axum::serve(listener, app).await?;
+    
+    Ok(())
 }
 
 pub async fn create_spanner_client(config: &DatabaseConfig) -> Result<Client> {
@@ -58,10 +77,10 @@ pub async fn create_spanner_client(config: &DatabaseConfig) -> Result<Client> {
     Ok(client)
 }
 
-async fn health_check() -> ActixResult<web::Json<serde_json::Value>> {
-    Ok(web::Json(serde_json::json!({
+async fn health_check() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
         "status": "healthy",
         "timestamp": chrono::Utc::now().to_rfc3339(),
-        "service": "accounts-api"
-    })))
+        "service": "api"
+    }))
 }

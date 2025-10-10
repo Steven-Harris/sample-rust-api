@@ -1,11 +1,10 @@
 # Dockerfile for Spanner Emulator with Database Initialization
-FROM gcr.io/google.com/cloudsdktool/cloud-sdk:alpine
+FROM gcr.io/google.com/cloudsdktool/cloud-sdk:latest
 
-# Install curl for health checks
-RUN apk add --no-cache curl bash
-
-# Create non-root user
-RUN adduser -D -u 1001 spanner
+# Install Spanner emulator component and curl
+RUN apt-get update && \
+    apt-get install -y google-cloud-cli-spanner-emulator curl && \
+    rm -rf /var/lib/apt/lists/*
 
 # Set working directory
 WORKDIR /app
@@ -13,36 +12,33 @@ WORKDIR /app
 # Copy schema file
 COPY devops/schema.sql ./schema.sql
 
-# Create initialization script using cat with EOF
-RUN cat > /app/init-spanner.sh << 'EOF'
+# Create initialization script
+RUN cat > /app/start-spanner.sh <<EOF
 #!/bin/bash
-set -e
+set -em
 
 echo "Starting Spanner emulator..."
 
 # Start the Spanner emulator in the background
-/google/cloud-sdk/bin/gcloud beta emulators spanner start \
+gcloud beta emulators spanner start \
   --host-port=0.0.0.0:9010 \
   --rest-port=9020 &
 
-EMULATOR_PID=$!
-
 # Wait for emulator to be ready
 echo "Waiting for Spanner emulator to start..."
-timeout 60 bash -c 'until curl -f http://localhost:9020; do sleep 2; done'
+timeout 60 bash -c 'until curl -f -s -o /dev/null http://localhost:9020/v1/projects/test-project/instances; do sleep 2; done'
 
 if [ $? -ne 0 ]; then
     echo "Spanner emulator failed to start"
-    kill $EMULATOR_PID 2>/dev/null || true
     exit 1
 fi
 
 echo "Spanner emulator started successfully"
 
-# Configure gcloud
+# Configure gcloud for emulator
 gcloud config set auth/disable_credentials true
 gcloud config set project test-project
-gcloud config set api_endpoint_overrides/spanner http://localhost:9010/
+gcloud config set api_endpoint_overrides/spanner http://localhost:9020/
 
 # Create instance
 echo "Creating Spanner instance..."
@@ -59,25 +55,22 @@ gcloud spanner databases create test-database \
 
 echo "Database setup complete!"
 
-# Keep the emulator running
-wait $EMULATOR_PID
+# Bring the emulator process to the foreground
+fg %1
 EOF
 
-# Make script executable
-RUN chmod +x /app/init-spanner.sh
-
-# Switch to non-root user
-USER spanner
+RUN sed -i 's/\r$//' start-spanner.sh
+RUN chmod +x /app/start-spanner.sh
 
 # Expose ports
 EXPOSE 9010 9020
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=10s \
-    CMD curl -f http://localhost:9020 || exit 1
+    CMD curl -f http://localhost:9020/v1/projects/test-project/instances || exit 1
 
 # Set environment variables
 ENV CLOUDSDK_CORE_PROJECT=test-project
 
 # Start emulator and initialize database
-CMD ["/app/init-spanner.sh"]
+CMD ["/app/start-spanner.sh"]

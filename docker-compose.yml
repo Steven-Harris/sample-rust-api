@@ -4,10 +4,7 @@ services:
       context: .
       dockerfile: devops/Dockerfile.api
     ports:
-      - "8080:8080"  
-    depends_on:
-      spanner-emulator:
-        condition: service_healthy
+      - "8080:8080"
     environment:
       - RUST_LOG=info
       - SERVER_HOST=0.0.0.0
@@ -15,16 +12,24 @@ services:
       - SPANNER_PROJECT_ID=test-project
       - SPANNER_INSTANCE_ID=test-instance
       - SPANNER_DATABASE_ID=test-database
-      - SPANNER_EMULATOR_HOST=spanner-emulator:9010
+      - SPANNER_EMULATOR_HOST=spanner:9010
     restart: unless-stopped
+    depends_on:
+      - spanner
 
-  spanner-emulator:
+  spanner:
     build:
       context: .
       dockerfile: devops/Dockerfile.spanner
     ports:
       - "9010:9010"
       - "9020:9020"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9020/v1/projects/test-project/instances"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
     environment:
       - CLOUDSDK_CORE_PROJECT=test-project
 
